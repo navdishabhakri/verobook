@@ -1,17 +1,9 @@
-# VeroBook
+# VeroBook — Patient Appointment Booking
 
-A full-stack patient appointment booking system. Patients can browse physicians, check real-time slot availability, and submit appointment requests. Physicians and clinic staff can review, confirm, and cancel bookings from an admin dashboard.
+A full-stack appointment booking system built as a technical work sample. Patients can browse physicians, check real-time availability, and request appointments. Clinic staff can review, confirm, and manage all bookings from an admin dashboard.
 
----
-
-## Tech Stack
-
-| Layer    | Technology                                     |
-|----------|------------------------------------------------|
-| API      | Node.js + Express.js                           |
-| Database | SQLite via `better-sqlite3` (zero-config, embedded) |
-| Frontend | React 18 + Vite (no UI framework — hand-rolled components) |
-| Styling  | CSS custom properties + inline styles          |
+**[Patient View]** → 4-step booking wizard · real-time slot availability · instant confirmation screen  
+**[Admin View]** → live stats · filterable booking table · status management with enforced state transitions
 
 ---
 
@@ -20,131 +12,173 @@ A full-stack patient appointment booking system. Patients can browse physicians,
 ### Prerequisites
 
 - Node.js ≥ 18
+- macOS only: if `npm install` fails with a native build error, run `xcode-select --install` first, then retry
 
-### Install
-
-```bash
-# From the project root
-npm install               # installs concurrently (dev runner)
-cd server && npm install  # installs Express, better-sqlite3, etc.
-cd ../client && npm install  # installs React, Vite
-```
-
-### Run (development)
+### Install & Run
 
 ```bash
-# From project root — starts both servers concurrently
+# 1. Clone
+git clone <your-repo-url>
+cd verobook
+
+# 2. Install dependencies
+npm install                  # root (concurrently runner)
+cd server && npm install     # Express, better-sqlite3, etc.
+cd ../client && npm install  # React, Vite
+
+# 3. Start both servers
 npm run dev
 ```
 
-- **API server:** http://localhost:3001  
-- **React app:** http://localhost:5173 (Vite proxies `/api/*` to Express)
----
+| Service  | URL                          |
+|----------|------------------------------|
+| React app | http://localhost:5173        |
+| API       | http://localhost:3001        |
+| Health check | http://localhost:3001/api/health |
 
-## API Reference
-
-| Method   | Endpoint                          | Description                                   |
-|----------|-----------------------------------|-----------------------------------------------|
-| `GET`    | `/api/physicians`                 | List all physicians                           |
-| `GET`    | `/api/physicians/:id/slots?date=` | Available 30-min time slots for a date        |
-| `GET`    | `/api/bookings`                   | List bookings (filterable by status, physician, search) |
-| `GET`    | `/api/bookings/:id`               | Get single booking                            |
-| `POST`   | `/api/bookings`                   | Create a new booking (pending)                |
-| `PATCH`  | `/api/bookings/:id/status`        | Update status (confirm / cancel)              |
-| `DELETE` | `/api/bookings/:id`               | Hard delete (cancelled bookings only)         |
-| `GET`    | `/api/health`                     | Health check                                  |
+> **No database setup required.** The SQLite database is created and seeded automatically on first run — 4 physicians and 6 sample bookings are ready immediately.
 
 ---
 
 ## What I Built
 
-### Patient flow
+### Patient Booking Flow
 
-A four-step booking wizard:
+A four-step wizard that guides patients from physician selection to a confirmed request:
 
-1. **Physician selection** — Browse available physicians with specialty and bio.
-2. **Date & time** — 14-day date picker (weekdays only). Time slots are generated from physician availability records and filtered against existing non-cancelled bookings in real time.
-3. **Patient details** — Name, email, phone, reason for visit, optional notes. Inline validation before advancing.
-4. **Review & confirm** — Full summary before submission. On submit, a `POST /api/bookings` request is made; the new booking lands with `status: pending`.
+1. **Physician selection** — browse by name, specialty, and bio
+2. **Date & time** — 14-day weekday picker; slots generated from physician availability and filtered against existing bookings in real time
+3. **Patient details** — name, email, phone (auto-formatted), reason for visit, optional notes; client-side validation before advancing
+4. **Review & confirm** — full summary before submission; on confirm, booking is created with `status: pending`
 
-### Admin dashboard
+### Admin Dashboard
 
-- **Stats bar** — Live totals for all, pending, confirmed, and cancelled bookings.
-- **Filterable table** — Filter by status, physician, or free-text search (patient name, email, reason). Search is debounced 300ms to avoid excessive API calls.
-- **Detail panel** — Clicking a row opens a sticky side panel with full booking details and action buttons. State updates are reflected immediately in the table via optimistic local state.
-- **Status management** — Server enforces valid state transitions (`pending → confirmed`, `pending/confirmed → cancelled`, `cancelled → confirmed`). Re-confirming a cancelled booking re-checks for slot conflicts.
+- **Stats bar** — live counts for total, pending, confirmed, and cancelled bookings; updates to reflect active filters
+- **Filterable table** — filter by status, physician, or free-text search across patient name, email, and reason; search is debounced 300ms
+- **Detail panel** — clicking any row opens a sticky side panel with full booking details and one-click status actions
+- **Delete** — permanently remove cancelled bookings from the panel
+
+---
+
+## API Reference
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/physicians` | List all physicians |
+| `GET` | `/api/physicians/:id/slots?date=` | Available 30-min slots for a date |
+| `GET` | `/api/bookings` | List bookings (filter by status, physician, search) |
+| `GET` | `/api/bookings/:id` | Single booking |
+| `POST` | `/api/bookings` | Create booking (lands as `pending`) |
+| `PATCH` | `/api/bookings/:id/status` | Confirm or cancel |
+| `DELETE` | `/api/bookings/:id` | Hard delete (cancelled only) |
+| `GET` | `/api/health` | Health check |
 
 ---
 
 ## Key Technical Decisions
 
-**SQLite with `better-sqlite3` for the database**  
-Synchronous SQLite is ideal here: zero infrastructure, no connection pooling needed, and `better-sqlite3`'s synchronous API is actually cleaner for Express handlers than async Postgres wrappers in a single-process app. The schema, indexes, and seed data are all defined in one file (`db/database.js`) so the app is self-contained. The database file is created automatically on first run.
+### SQLite with `better-sqlite3`
+Zero infrastructure overhead — no Docker, no connection strings, no setup for the reviewer. The synchronous API also fits Express handlers cleanly. The schema is standard SQL with no SQLite-specific syntax, so switching to PostgreSQL is a near drop-in: replace the driver, remove the pragmas, keep the queries. I noted this explicitly in `db/database.js`.
 
-The switch to PostgreSQL (for production) would be a near drop-in: replace `better-sqlite3` with `pg` or `kysely`, change the pragma calls, and keep the same SQL. I deliberately wrote standard SQL (no SQLite-isms) to keep that migration path clean.
+### Slot availability computed server-side
+`GET /api/physicians/:id/slots` generates times from an `availability` table (physician × day-of-week → start/end/interval) and subtracts booked, non-cancelled slots. The client renders what the server says is available — business logic stays on the server where it belongs.
 
-**Slot availability computed server-side**  
-The `/physicians/:id/slots` endpoint generates available times from an `availability` table (physician × day_of_week → start/end/interval) and then subtracts booked (non-cancelled) slots. This means the client never needs to know business rules about working hours — it just renders what the server says is available. This is the right separation: business logic belongs on the server.
+### Double-booking protection at two layers
+`POST /api/bookings` checks for slot conflicts inside an atomic transaction before inserting. A partial unique index on `(physician_id, date, time_slot) WHERE status != 'cancelled'` acts as a database-level backstop. Application check + DB constraint means concurrent requests can't race to double-book the same slot.
 
-**Conflict detection at the DB layer**  
-`POST /api/bookings` checks for slot conflicts in the same transaction before inserting. There's also a `UNIQUE (physician_id, date, time_slot, status)` constraint as a last-resort guard (though the filtered unique index only works for one status value in SQLite — the application-level check is the real protection).
+### Explicit status state machine
+`PATCH /api/bookings/:id/status` validates transitions against an explicit map:
 
-**State machine for booking status**  
-`PATCH /api/bookings/:id/status` validates status transitions against an explicit map rather than just accepting any new value. This prevents invalid state moves (e.g. `cancelled → pending`) and documents the intended lifecycle clearly.
+```
+pending   → confirmed | cancelled
+confirmed → cancelled
+cancelled → confirmed  (re-checks for slot conflict before restoring)
+```
 
-**Centralised API client**  
-All `fetch` calls go through `src/utils/api.js`. This means: one place to add auth headers, one place to handle global errors, and easy mocking for tests.
+Invalid transitions are rejected at the API layer with a clear error — not silently ignored.
 
-**Custom `useAsync` / `useMutation` hooks**  
-Rather than pulling in React Query for a work sample, I wrote thin hooks that handle loading/error state consistently. `useAsync` handles data fetching, `useMutation` handles form submissions. Both handle unmounted-component cleanup via `mountedRef`.
+### Centralised API client
+All fetch calls route through `src/utils/api.js`. One place for auth headers, error normalisation, and base URL — trivial to mock in tests or swap to a different backend.
 
-**Vite proxy in development**  
-The Vite dev server proxies `/api/*` to Express, so the React app never hardcodes a server URL. In production, Express serves the built React files directly. This means the same app works in both modes without any environment-variable plumbing.
+### `useAsync` / `useMutation` hooks
+Thin wrappers around loading/error state rather than pulling in React Query for a work sample. Both use a `fnRef` pattern to keep the `useCallback` dependency array stable without stale closures. Unmounted-component cleanup via `mountedRef` prevents state updates after navigation.
 
-**No UI framework**  
-All components (`Button`, `Card`, `StatusBadge`, `Avatar`, `FormField`, etc.) are written from scratch in `components/ui.jsx`. For a work sample, this demonstrates fluency with React primitives and avoids black-box dependencies.
+### Vite proxy
+The Vite dev server proxies `/api/*` to Express so the React app never hardcodes a server URL. In production, Express serves the built React files directly — no environment variable plumbing, same behaviour in both modes.
+
+### No UI framework
+All components (`Button`, `Card`, `StatusBadge`, `Avatar`, `FormField`, etc.) are written from scratch in `components/ui.jsx` using React primitives and CSS custom properties. Keeps dependencies minimal and demonstrates fluency without hiding implementation behind a component library.
 
 ---
 
-## What I Would Improve with More Time
+## What I'd Improve with More Time
 
 **Authentication & authorisation**  
-- JWT-based auth with role claims: `patient` and `admin`
-- Patients log in to view/cancel their own bookings
-- Physicians only see their own schedule
+JWT-based auth with role claims (`patient`, `admin`). Patients see only their own bookings; physicians see only their schedule; admins get the full dashboard.
+
+**Email notifications**  
+Transactional emails on booking creation (patient confirmation) and status change (physician alert for new pending; patient notification on confirm/cancel). Would use Resend or Postmark.
 
 **Database**  
-- Migrate to PostgreSQL for production (concurrent writes, proper `UNIQUE` partial indexes, connection pooling via `pg-pool`)
-- Add a migrations system (e.g. `db-migrate` or `node-pg-migrate`)
-- Soft-delete instead of hard-delete, with an audit log table for status changes
+Migrate to PostgreSQL for production — proper partial unique indexes, concurrent writes, connection pooling. Add a migrations system (e.g. `node-pg-migrate`) and an audit log table for status changes.
 
-**API improvements**  
-- Pagination on `GET /api/bookings`
-- Rate limiting (e.g. `express-rate-limit`) on `POST /api/bookings` to prevent spam
-- Input sanitization middleware
+**Patient portal**  
+Let patients look up and cancel their own bookings after submission — right now the confirmation screen is a dead end.
 
-**Notifications**  
-- Email confirmation on booking creation (Resend or SendGrid)
-- Physician email alert on new pending booking
-- 24-hour reminder to patients
+**Scheduling improvements**  
+Configurable slot duration per physician; blocked dates for holidays/leave; buffer time between appointments.
 
-**Scheduling logic**  
-- Physician-specific blocked dates (holidays, leave)
-- Configurable slot duration per physician
-- Buffer time between appointments
+**API hardening**  
+Pagination on `GET /api/bookings`; rate limiting on `POST /api/bookings` to prevent spam; input sanitisation middleware.
 
 **Testing**  
-- Unit tests for slot generation and conflict detection logic (Jest)
-- Integration tests for each API endpoint (Supertest)
-- End-to-end tests for the full patient booking flow (Playwright)
+Unit tests for slot generation and conflict detection (Jest); integration tests for each API route (Supertest); end-to-end tests for the full patient flow (Playwright).
 
 **Frontend**  
-- Responsive/mobile layout — the current grid breaks below ~900px
-- Optimistic UI updates on status changes (currently waits for server response)
-- Error boundary at the root to gracefully handle unexpected crashes
-- Accessibility audit (ARIA labels, keyboard nav, focus management in the multi-step form)
+Responsive layout below ~900px; optimistic UI updates on status changes; error boundary at the root; full accessibility audit (ARIA labels, keyboard navigation, focus management across wizard steps).
 
 **Deployment**  
-- `Dockerfile` + `docker-compose.yml` for one-command local setup
-- GitHub Actions CI pipeline (lint → test → build → deploy)
-- Environment-based config with `dotenv`
+`Dockerfile` + `docker-compose.yml` for one-command setup; GitHub Actions CI pipeline (lint → test → build → deploy).
+
+---
+
+## Project Structure
+
+```
+verobook/
+├── client/                  # React + Vite frontend
+│   ├── src/
+│   │   ├── components/
+│   │   │   └── ui.jsx       # Reusable primitives (Button, Card, etc.)
+│   │   ├── hooks/
+│   │   │   └── useApi.js    # useAsync + useMutation
+│   │   ├── pages/
+│   │   │   ├── BookingPage.jsx
+│   │   │   └── AdminPage.jsx
+│   │   └── utils/
+│   │       ├── api.js       # Centralised API client
+│   │       └── dates.js     # Formatting + slot date helpers
+│   └── index.html
+└── server/
+    ├── db/
+    │   └── database.js      # Schema, seed data, DB singleton
+    ├── routes/
+    │   ├── physicians.js    # GET /physicians, GET /physicians/:id/slots
+    │   └── bookings.js      # Full CRUD + status transitions
+    ├── middleware/
+    │   └── errorHandler.js
+    └── index.js             # Express entry point
+```
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|-------|------------|
+| Frontend | React 18 + Vite |
+| Styling | CSS custom properties + inline styles (no UI framework) |
+| API | Node.js + Express |
+| Validation | express-validator (server) + custom hooks (client) |
+| Database | SQLite via `better-sqlite3` |
+| Dev runner | `concurrently` |
