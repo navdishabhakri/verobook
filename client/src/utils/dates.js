@@ -5,21 +5,48 @@
  */
 export function getUpcomingDates(count = 14) {
   const dates = [];
-  for (let i = 0; i < count; i++) {
-    const d = new Date();
-    d.setDate(d.getDate() + i);
-    const iso = d.toISOString().split("T")[0];
-    dates.push({
-      iso,
-      day: d.getDate(),
-      weekday: d.toLocaleDateString("en-CA", { weekday: "short" }),
-      month: d.toLocaleDateString("en-CA", { month: "short" }),
-      label: i === 0 ? "Today" : i === 1 ? "Tomorrow" : d.toLocaleDateString("en-CA", { weekday: "long", month: "short", day: "numeric" }),
-      isWeekend: d.getDay() === 0 || d.getDay() === 6,
-    });
+  const now = new Date();
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const LAST_SLOT_MINUTES = 16 * 60 + 30; // 4:30 PM — last bookable slot
+
+  let i = 0;
+  let offset = 0;
+
+  // Skip today entirely if we're past the last slot
+  if (currentMinutes >= LAST_SLOT_MINUTES) {
+    offset = 1;
   }
+
+  while (dates.length < count) {
+    const d = new Date();
+    d.setDate(d.getDate() + offset + i);
+
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    const iso = `${y}-${m}-${day}`;
+
+    const isWeekend = d.getDay() === 0 || d.getDay() === 6;
+
+    // label relative to the *actual* today (offset 0), not the first shown date
+    const actualDiff = offset + i;
+    const label =
+      actualDiff === 0
+        ? "Today"
+        : actualDiff === 1
+        ? "Tomorrow"
+        : d.toLocaleDateString("en-CA", {
+            weekday: "long", month: "short", day: "numeric",
+          });
+
+    dates.push({ iso, day: d.getDate(), weekday: d.toLocaleDateString("en-CA", { weekday: "short" }), month: d.toLocaleDateString("en-CA", { month: "short" }), label, isWeekend });
+    i++;
+  }
+
   return dates;
 }
+
+
 
 /**
  * Format a 24h time string (HH:MM) to 12h with AM/PM.

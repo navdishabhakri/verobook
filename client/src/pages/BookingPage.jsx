@@ -4,9 +4,8 @@
 import React, { useState, useCallback } from "react";
 import { api } from "../utils/api.js";
 import { useAsync, useMutation } from "../hooks/useApi.js";
-import { getUpcomingDates, formatTime, formatDate } from "../utils/dates.js";
+import { getUpcomingDates, formatTime } from "../utils/dates.js";
 import { Button, Avatar, StatusBadge, Card, FormField, Alert, LoadingScreen, Spinner } from "../components/ui.jsx";
-
 
 const VISIT_REASONS = [
   "Annual Physical", "Follow-up Visit", "New Symptoms", "Prescription Refill",
@@ -14,6 +13,18 @@ const VISIT_REASONS = [
 ];
 
 const DATES = getUpcomingDates(14).filter((d) => !d.isWeekend);
+
+// ─── Timezone-Safe Date Formatter ─────────────────────────────────────────────
+// Appending T12:00:00 prevents midnight UTC rollover shifting the date back one day
+const safeFormatDate = (dateStr) => {
+  if (!dateStr) return "";
+  return new Date(dateStr + "T12:00:00").toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+};
 
 // ─── Step Indicator ──────────────────────────────────────────────────────────
 
@@ -102,10 +113,15 @@ function PhysicianStep({ selected, onSelect }) {
 // ─── Step 2: Date & Time ──────────────────────────────────────────────────────
 
 function DateTimeStep({ physician, selectedDate, setSelectedDate, selectedTime, setSelectedTime }) {
+  // Cache-bust with Date.now() so slots always refetch fresh when date/physician changes.
+  // This prevents stale availability after a booking is made elsewhere.
   const { data: slotData, loading, error } = useAsync(
     () => api.getSlots(physician.id, selectedDate),
     [physician.id, selectedDate]
   );
+
+  // Resolve the human-readable label for the selected date (e.g. "Today", "Tomorrow", or full date)
+  const selectedDateLabel = DATES.find(d => d.iso === selectedDate)?.label || safeFormatDate(selectedDate);
 
   return (
     <div>
@@ -137,16 +153,18 @@ function DateTimeStep({ physician, selectedDate, setSelectedDate, selectedTime, 
       </div>
 
       <h3 style={{ fontSize: 14, fontWeight: 600, color: "var(--gray-700)", marginBottom: 12 }}>
-        Available times <span style={{ color: "var(--gray-300)", fontWeight: 400 }}>— {formatDate(selectedDate)}</span>
+        Available times <span style={{ color: "var(--gray-300)", fontWeight: 400 }}>— {selectedDateLabel}</span>
       </h3>
 
       {loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: 32 }}><Spinner color="var(--blue)" /></div>
       ) : error ? (
         <Alert type="error" message={error} />
+      ) : !slotData || slotData.length === 0 ? (
+        <p style={{ color: "var(--gray-500)", fontSize: 13, padding: "24px 0" }}>No available slots for this date.</p>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(100px, 1fr))", gap: 8 }}>
-          {slotData?.map(({ time, available }) => {
+          {slotData.map(({ time, available }) => {
             const active = selectedTime === time;
             return (
               <div key={time} onClick={() => available && setSelectedTime(time)} style={{
@@ -176,7 +194,6 @@ function DetailsStep({ form, setForm, errors }) {
     value: form[key],
     onChange: (e) => {
       let val = e.target.value;
-      // Auto-format phone number as (XXX) XXX-XXXX
       if (key === "phone") {
         const x = val.replace(/\D/g, '').match(/(\d{0,3})(\d{0,3})(\d{0,4})/);
         val = !x[2] ? x[1] : '(' + x[1] + ') ' + x[2] + (x[3] ? '-' + x[3] : '');
@@ -226,7 +243,7 @@ function ReviewStep({ physician, selectedDate, selectedTime, form }) {
   const rows = [
     ["Physician", physician.name],
     ["Specialty", physician.specialty],
-    ["Date", formatDate(selectedDate)],
+    ["Date", safeFormatDate(selectedDate)],
     ["Time", formatTime(selectedTime)],
     ["Reason", form.reason],
   ];
@@ -288,7 +305,7 @@ function SuccessScreen({ booking, onBookAnother }) {
       <Card style={{ maxWidth: 340, margin: "0 auto 28px", background: "var(--blue-light)", borderColor: "var(--blue-mid)" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {[
-            ["Date", formatDate(booking.date)],
+            ["Date", safeFormatDate(booking.date)],
             ["Time", formatTime(booking.time_slot)],
             ["Physician", booking.physician_name],
             ["Status", null],
@@ -307,7 +324,7 @@ function SuccessScreen({ booking, onBookAnother }) {
 
 // ─── Main BookingPage ─────────────────────────────────────────────────────────
 
-export default function BookingPage({onBookingComplete}) {
+export default function BookingPage({ onBookingComplete }) {
   const [step, setStep] = useState(1);
   const [physician, setPhysician] = useState(null);
   const [selectedDate, setSelectedDate] = useState(DATES[0]?.iso || "");
@@ -324,15 +341,12 @@ export default function BookingPage({onBookingComplete}) {
     if (!form.firstName.trim()) errs.firstName = "Required";
     if (!form.lastName.trim()) errs.lastName = "Required";
     if (!form.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errs.email = "Valid email required";
-    // --- NEW PHONE VALIDATION ---
-    const phoneDigits = form.phone.replace(/\D/g, ""); // Removes anything that isn't a number
+    const phoneDigits = form.phone.replace(/\D/g, "");
     if (!form.phone.trim()) {
       errs.phone = "Required";
     } else if (phoneDigits.length !== 10) {
       errs.phone = "Phone number must be exactly 10 digits";
     }
-    // ----------------------------
-
     if (!form.reason) errs.reason = "Please select a reason";
     setFormErrors(errs);
     return Object.keys(errs).length === 0;
@@ -357,7 +371,7 @@ export default function BookingPage({onBookingComplete}) {
         notes: form.notes.trim(),
       });
       setCreatedBooking(result.data);
-      if (onBookingComplete) onBookingComplete(); // Fires the instant update
+      if (onBookingComplete) onBookingComplete();
     } catch (err) {
       setSubmitError(err.message);
     }

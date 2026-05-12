@@ -7,7 +7,6 @@ const { getDb } = require("../db/database");
  * GET /api/physicians
  * Returns all physicians.
  */
-
 router.get("/", (req, res) => {
   try {
     const db = getDb();
@@ -22,6 +21,7 @@ router.get("/", (req, res) => {
  * GET /api/physicians/:id/slots?date=YYYY-MM-DD
  * Returns available 30-min time slots for a physician on a given date.
  * Excludes slots already taken by confirmed or pending bookings.
+ * Excludes past slots when date is today (Toronto time).
  */
 router.get("/:id/slots", (req, res) => {
   const { id } = req.params;
@@ -53,7 +53,7 @@ router.get("/:id/slots", (req, res) => {
     // Generate all slots from start_time to end_time
     const allSlots = generateSlots(avail.start_time, avail.end_time, avail.slot_minutes);
 
-    // Get booked (non-cancelled) slots for this physician+date
+    // Get ALL booked (non-cancelled) slots for this physician+date
     const booked = db.prepare(`
       SELECT time_slot FROM bookings
       WHERE physician_id = ? AND date = ? AND status != 'cancelled'
@@ -61,29 +61,29 @@ router.get("/:id/slots", (req, res) => {
 
     const bookedSet = new Set(booked);
 
-    // Calculate current time to disable past slots if booking for today
+    // Use Toronto local time to determine which slots are in the past
     const now = new Date();
-    // Safely format today's date as YYYY-MM-DD
-    const todayStr = now.getFullYear() + "-" + 
-                     String(now.getMonth() + 1).padStart(2, "0") + "-" + 
-                     String(now.getDate()).padStart(2, "0");
-    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    const torontoNow = new Date(now.toLocaleString("en-US", { timeZone: "America/Toronto" }));
+    const todayStr = torontoNow.getFullYear() + "-" +
+      String(torontoNow.getMonth() + 1).padStart(2, "0") + "-" +
+      String(torontoNow.getDate()).padStart(2, "0");
+    const currentMinutes = torontoNow.getHours() * 60 + torontoNow.getMinutes();
 
     const slots = allSlots.map((time) => {
       const [h, m] = time.split(":").map(Number);
       const slotMinutes = h * 60 + m;
-      
-      // It is in the past if the selected date is today AND the time has passed
       const isPastToday = (date === todayStr) && (slotMinutes <= currentMinutes);
+      const isBooked = bookedSet.has(time);
 
       return {
         time,
-        available: !bookedSet.has(time) && !isPastToday,
+        available: !isBooked && !isPastToday,
       };
     });
 
     res.json({ success: true, data: slots, date, physicianId: id });
   } catch (err) {
+    console.error("Slots error:", err);
     res.status(500).json({ success: false, error: "Failed to fetch slots" });
   }
 });
@@ -95,14 +95,12 @@ function generateSlots(start, end, intervalMinutes) {
   const [endH, endM] = end.split(":").map(Number);
   let current = startH * 60 + startM;
   const endTotal = endH * 60 + endM;
-
   while (current < endTotal) {
     const h = Math.floor(current / 60).toString().padStart(2, "0");
     const m = (current % 60).toString().padStart(2, "0");
     slots.push(`${h}:${m}`);
     current += intervalMinutes;
   }
-
   return slots;
 }
 
