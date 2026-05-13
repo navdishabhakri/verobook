@@ -113,13 +113,25 @@ function seedData(db) {
     const fmt = (d) => d.toISOString().split("T")[0];
     const addDays = (d, n) => { const r = new Date(d); r.setDate(r.getDate() + n); return r; };
 
+    // Returns the date N weekdays from today, skipping Saturday and Sunday
+  function addWeekdays(date, n) {
+  const result = new Date(date);
+  let added = 0;
+  while (added < n) {
+    result.setDate(result.getDate() + 1);
+    const day = result.getDay();
+    if (day !== 0 && day !== 6) added++;
+  }
+  return result;
+}
+    
     const seeds = [
       { name: "Emma Walsh",    email: "emma@example.com",   phone: "416-555-0181", pid: physicians[0].id, date: fmt(today),           time: "09:00", reason: "Annual Physical",       notes: "First visit — general check-up.", status: "confirmed" },
-      { name: "Liam Nguyen",   email: "liam@example.com",   phone: "647-555-0192", pid: physicians[1].id, date: fmt(addDays(today,1)), time: "10:00", reason: "Follow-up Visit",       notes: "Checking on blood pressure medication.", status: "pending" },
+      { name: "Liam Nguyen",   email: "liam@example.com",   phone: "647-555-0192", pid: physicians[1].id, date: fmt(addWeekdays(today, 1)), time: "10:00", reason: "Follow-up Visit",       notes: "Checking on blood pressure medication.", status: "pending" },
       { name: "Sofia Martins", email: "sofia@example.com",  phone: "905-555-0133", pid: physicians[2].id, date: fmt(today),           time: "14:00", reason: "New Symptoms",           notes: "Experiencing chest tightness during exercise.", status: "confirmed" },
-      { name: "Noah Brown",    email: "noah@example.com",   phone: "416-555-0145", pid: physicians[0].id, date: fmt(addDays(today,2)), time: "11:00", reason: "Lab Results Review",    notes: "", status: "cancelled" },
-      { name: "Aisha Patel",   email: "aisha@example.com",  phone: "647-555-0167", pid: physicians[3].id, date: fmt(addDays(today,3)), time: "15:00", reason: "Prescription Refill",   notes: "Also interested in discussing eczema treatment.", status: "pending" },
-      { name: "Carlos Rivera", email: "carlos@example.com", phone: "905-555-0221", pid: physicians[1].id, date: fmt(addDays(today,1)), time: "13:00", reason: "Mental Health Check-in", notes: "", status: "pending" },
+      { name: "Noah Brown",    email: "noah@example.com",   phone: "416-555-0145", pid: physicians[0].id, date: fmt(addWeekdays(today, 1)), time: "11:00", reason: "Lab Results Review",    notes: "", status: "cancelled" },
+      { name: "Aisha Patel",   email: "aisha@example.com",  phone: "647-555-0167", pid: physicians[3].id, date: fmt(addWeekdays(today,3)), time: "15:00", reason: "Prescription Refill",   notes: "Also interested in discussing eczema treatment.", status: "pending" },
+      { name: "Carlos Rivera", email: "carlos@example.com", phone: "905-555-0221", pid: physicians[1].id, date: fmt(addWeekdays(today, 2)), time: "13:00", reason: "Mental Health Check-in", notes: "", status: "pending" },
     ];
 
     const now = new Date().toISOString();
